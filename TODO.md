@@ -50,7 +50,7 @@ Checklist:
 - [x] Update `endpoint/mcp_filter.go` tier lists
 - [x] Update README / MCP docs examples
 - [x] Tests that assert tool names
-- [ ] Cut release; ai-gantry persona + any hardcoding
+- [x] Cut release; ai-gantry persona + any hardcoding (`v0.2.0` on host)
 
 ---
 
@@ -72,12 +72,23 @@ Examples:
 
 - [x] Full pass over `endpoint/definitions/`
 - [x] No dual aliases (one name set per release — same as google-mcp)
-- [ ] Release notes with old→new table (when cutting the release)
+- [x] Release notes with old→new table (when cutting the release)
 
 ---
 
 ## Out of scope / follow-ups
 
 - Changing OAuth / session paths
-- Growing the core tier count for Tim (keep ~10 until rename ships)
-- ai-gantry `TOOLS.md` / persona hardcoding update after release
+- Growing the core tier count for Tim (keep ~10)
+
+## Agent-clarity: rename Connect “calendar” (steals Google Calendar) — still open
+
+`calendar_get` / menstrual `*_calendar*` tools sound like Google Calendar.
+ai-gantry already **excludes** `calendar_*` / `*_calendar*` from the published
+catalog, but the bare names are still a footgun if someone runs `--tool-tier
+complete` without excludes.
+
+- [ ] Rename `calendar_get` → `training_calendar_get` (or `connect_calendar_get`)
+- [ ] Rename `periodic_health_get_menstrual_calendar` → drop the bare `calendar`
+      token (e.g. `periodic_health_get_menstrual_cycle`)
+- [ ] Soften Short/Long blurbs — never “what's on my calendar” (that’s Google)

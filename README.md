@@ -48,6 +48,11 @@ go build -o bin/garmin ./cmd/garmin
 # 1. Interactive login (email / password / MFA) → saves session.json
 garmin login
 
+# Chat / headless MFA (creds from env — never paste passwords in chat):
+#   export GARMIN_EMAIL=… GARMIN_PASSWORD=…
+#   garmin login url
+#   garmin login exchange <mfa-code>
+
 # 2. Smoke test
 garmin sleep
 garmin metrics readiness

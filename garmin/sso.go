@@ -93,6 +93,17 @@ func newSSOClient(domain string, timeout time.Duration, baseClient *http.Client)
 	if err != nil {
 		return nil, err
 	}
+	return newSSOClientWithJar(domain, timeout, baseClient, jar)
+}
+
+func newSSOClientWithJar(domain string, timeout time.Duration, baseClient *http.Client, jar http.CookieJar) (*ssoClient, error) {
+	if jar == nil {
+		var err error
+		jar, err = cookiejar.New(nil)
+		if err != nil {
+			return nil, err
+		}
+	}
 
 	var httpClient *http.Client
 	if baseClient != nil {
@@ -137,7 +148,17 @@ func (c *Client) ssoLogin(ctx context.Context, email, password string) error {
 	if err != nil {
 		return err
 	}
+	return c.applyServiceTicket(ctx, sso, ticket)
+}
 
+func (c *Client) applyServiceTicket(ctx context.Context, sso *ssoClient, ticket string) error {
+	if sso == nil {
+		var err error
+		sso, err = newSSOClient(c.opts.Domain, 30*time.Second, c.transport.client)
+		if err != nil {
+			return err
+		}
+	}
 	token, err := sso.exchangeServiceTicket(ctx, ticket, sso.serviceURL())
 	if err != nil {
 		return fmt.Errorf("failed to exchange service ticket for DI token: %w", err)
@@ -152,7 +173,61 @@ func (c *Client) ssoLogin(ctx context.Context, email, password string) error {
 	c.auth.OAuth2Scope = token.Scope
 	c.auth.DIClientID = token.ClientID
 	c.auth.Domain = c.opts.Domain
+	return nil
+}
 
+// ChatLoginStart posts email/password. If MFA is required it writes pending
+// state to pendingPath and returns mfaRequired=true (no session yet). If login
+// succeeds without MFA it applies tokens on the client (caller saves session).
+func (c *Client) ChatLoginStart(ctx context.Context, email, password, pendingPath string) (mfaRequired bool, mfaMethod string, err error) {
+	sso, err := newSSOClient(c.opts.Domain, 30*time.Second, c.transport.client)
+	if err != nil {
+		return false, "", err
+	}
+	ticket, pending, err := sso.authenticateStart(ctx, email, password)
+	if err != nil {
+		return false, "", err
+	}
+	if pending != nil {
+		pending.ExpiresAt = time.Now().Add(mfaPendingTTL)
+		if err := SaveMFAPending(pendingPath, pending); err != nil {
+			return false, "", fmt.Errorf("save MFA pending: %w", err)
+		}
+		return true, pending.MFAMethod, nil
+	}
+	ClearMFAPending(pendingPath)
+	if err := c.applyServiceTicket(ctx, sso, ticket); err != nil {
+		return false, "", err
+	}
+	return false, "", nil
+}
+
+// ChatLoginExchange completes a pending MFA challenge and applies tokens.
+func (c *Client) ChatLoginExchange(ctx context.Context, pendingPath, code string) error {
+	code = strings.TrimSpace(code)
+	if code == "" {
+		return errors.New("garmin: empty MFA code")
+	}
+	pending, err := LoadMFAPending(pendingPath)
+	if err != nil {
+		return err
+	}
+	jar, err := restoreSSOJar(pending.Domain, pending.Cookies)
+	if err != nil {
+		return err
+	}
+	sso, err := newSSOClientWithJar(pending.Domain, 30*time.Second, c.transport.client, jar)
+	if err != nil {
+		return err
+	}
+	ticket, err := sso.submitMobileMFA(ctx, pending.LoginParams, pending.MFAMethod, code)
+	if err != nil {
+		return err
+	}
+	if err := c.applyServiceTicket(ctx, sso, ticket); err != nil {
+		return err
+	}
+	ClearMFAPending(pendingPath)
 	return nil
 }
 
@@ -174,6 +249,19 @@ type mobileSSOResponse struct {
 
 // authenticate performs mobile SSO login and returns a CAS service ticket.
 func (s *ssoClient) authenticate(ctx context.Context, email, password string, mfaHandler func() (string, error)) (string, error) {
+	ticket, pending, err := s.authenticateStart(ctx, email, password)
+	if err != nil {
+		return "", err
+	}
+	if pending == nil {
+		return ticket, nil
+	}
+	return s.handleMobileMFA(ctx, pending.LoginParams, pending.MFAMethod, mfaHandler)
+}
+
+// authenticateStart posts credentials. On MFA_REQUIRED it returns pending state
+// (caller persists cookies for a later process). On SUCCESS it returns a ticket.
+func (s *ssoClient) authenticateStart(ctx context.Context, email, password string) (ticket string, pending *MFAPending, err error) {
 	ssoBase := "https://sso." + s.domain
 	serviceURL := s.serviceURL()
 
@@ -192,39 +280,44 @@ func (s *ssoClient) authenticate(ctx context.Context, email, password string, mf
 	}
 	respJSON, status, err := s.doSSOJSON(ctx, http.MethodPost, loginURL, loginBody)
 	if err != nil {
-		return "", fmt.Errorf("failed to submit mobile login: %w", err)
+		return "", nil, fmt.Errorf("failed to submit mobile login: %w", err)
 	}
 	if status == http.StatusTooManyRequests {
-		return "", fmt.Errorf("%w: mobile login rate limited (429)", ErrLoginFailed)
+		return "", nil, fmt.Errorf("%w: mobile login rate limited (429)", ErrLoginFailed)
 	}
 	if status == http.StatusForbidden {
-		return "", fmt.Errorf("%w: mobile login blocked (403 Cloudflare)", ErrLoginFailed)
+		return "", nil, fmt.Errorf("%w: mobile login blocked (403 Cloudflare)", ErrLoginFailed)
 	}
 
 	var parsed mobileSSOResponse
 	if err := json.Unmarshal(respJSON, &parsed); err != nil {
-		return "", fmt.Errorf("failed to parse mobile login response (HTTP %d): %w", status, err)
+		return "", nil, fmt.Errorf("failed to parse mobile login response (HTTP %d): %w", status, err)
 	}
 	if parsed.Error != nil && parsed.Error.StatusCode == strconv.Itoa(http.StatusTooManyRequests) {
-		return "", fmt.Errorf("%w: mobile login rate limited (429)", ErrLoginFailed)
+		return "", nil, fmt.Errorf("%w: mobile login rate limited (429)", ErrLoginFailed)
 	}
 
 	switch parsed.ResponseStatus.Type {
 	case "SUCCESSFUL":
 		if parsed.ServiceTicketID == "" {
-			return "", fmt.Errorf("%w: empty service ticket", ErrLoginFailed)
+			return "", nil, fmt.Errorf("%w: empty service ticket", ErrLoginFailed)
 		}
-		return parsed.ServiceTicketID, nil
+		return parsed.ServiceTicketID, nil, nil
 	case "MFA_REQUIRED":
 		mfaMethod := "email"
 		if parsed.CustomerMfaInfo != nil && parsed.CustomerMfaInfo.MfaLastMethodUsed != "" {
 			mfaMethod = parsed.CustomerMfaInfo.MfaLastMethodUsed
 		}
-		return s.handleMobileMFA(ctx, loginParams, mfaMethod, mfaHandler)
+		return "", &MFAPending{
+			Domain:      s.domain,
+			LoginParams: loginParams,
+			MFAMethod:   mfaMethod,
+			Cookies:     dumpSSOCookies(s.httpClient.Jar, s.domain),
+		}, nil
 	case "INVALID_USERNAME_PASSWORD":
-		return "", fmt.Errorf("%w: invalid username or password", ErrLoginFailed)
+		return "", nil, fmt.Errorf("%w: invalid username or password", ErrLoginFailed)
 	case "CAPTCHA_REQUIRED":
-		return "", fmt.Errorf("%w: captcha required", ErrLoginFailed)
+		return "", nil, fmt.Errorf("%w: captcha required", ErrLoginFailed)
 	default:
 		msg := parsed.ResponseStatus.Type
 		if parsed.ResponseStatus.Message != "" {
@@ -233,7 +326,7 @@ func (s *ssoClient) authenticate(ctx context.Context, email, password string, mf
 		if msg == "" {
 			msg = fmt.Sprintf("HTTP %d", status)
 		}
-		return "", fmt.Errorf("%w: %s", ErrLoginFailed, msg)
+		return "", nil, fmt.Errorf("%w: %s", ErrLoginFailed, msg)
 	}
 }
 
@@ -251,7 +344,14 @@ func (s *ssoClient) handleMobileMFA(
 	if err != nil {
 		return "", fmt.Errorf("MFA handler failed: %w", err)
 	}
+	return s.submitMobileMFA(ctx, loginParams, mfaMethod, mfaCode)
+}
 
+func (s *ssoClient) submitMobileMFA(
+	ctx context.Context,
+	loginParams url.Values,
+	mfaMethod, mfaCode string,
+) (string, error) {
 	ssoBase := "https://sso." + s.domain
 	mfaURL := ssoBase + "/mobile/api/mfa/verifyCode?" + loginParams.Encode()
 	body := map[string]any{
