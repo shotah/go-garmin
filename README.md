@@ -67,6 +67,7 @@ Session file location:
 |----|------|
 | Linux / macOS | `~/.config/garmin/session.json` (or `$XDG_CONFIG_HOME/garmin/session.json`) |
 | Windows | `%AppData%\garmin\session.json` |
+| Gantry / Docker | `$DATA_DIR/.config/garmin/session.json` when `DATA_DIR` is set (survives recreate) |
 
 Access tokens refresh automatically on API calls. Rotated tokens are written back to `session.json`. If the refresh token itself is revoked, run `garmin logout` then `garmin login` again.
 

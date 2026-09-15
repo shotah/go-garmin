@@ -5,11 +5,20 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/shotah/go-garmin/garmin"
 )
 
 func sessionPath() string {
+	if p := strings.TrimSpace(os.Getenv("GARMIN_SESSION_PATH")); p != "" {
+		return p
+	}
+	// Gantry bind-mounts DATA_DIR. Distroless HOME is /home/nonroot (overlay),
+	// so preferring DATA_DIR is what makes /auth garmin survive recreate.
+	if data := strings.TrimSpace(os.Getenv("DATA_DIR")); data != "" {
+		return filepath.Join(data, ".config", "garmin", "session.json")
+	}
 	configDir, err := os.UserConfigDir()
 	if err != nil {
 		configDir = os.Getenv("HOME")
