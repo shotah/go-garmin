@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"reflect"
-	"time"
 
 	"github.com/shotah/go-garmin/endpoint"
 	"github.com/shotah/go-garmin/garmin"
@@ -33,37 +32,103 @@ The live Connect API expects POST.`,
 }`,
 }
 
+const bloodPressureRangeDesc = "Optional date range (YYYY-MM-DD). Omit start and end for today; otherwise pass a range."
+
 // BloodPressureEndpoints defines blood-pressure endpoints.
 var BloodPressureEndpoints = []endpoint.Endpoint{
 	{
-		Name:       "GetBloodPressureRange",
+		Name:       "GetBloodPressure",
 		Service:    "BloodPressure",
 		Cassette:   "bloodpressure",
 		Path:       "/bloodpressure-service/bloodpressure/range/{start}/{end}",
 		HTTPMethod: "GET",
 		Params: []endpoint.Param{
-			{Name: "range", Type: endpoint.ParamTypeDateRange, Required: false, Description: "Date range for blood pressure data (defaults to last 7 days)"},
+			{Name: "range", Type: endpoint.ParamTypeDateRange, Required: false, Description: bloodPressureRangeDesc},
 		},
 		CLICommand:    "bp",
 		CLISubcommand: "range",
-		MCPTool:       "blood_pressure_get_range",
-		Short:         "Blood pressure readings in range",
-		Long: "Blood pressure measurements and category stats over a date range (default last 7 days). " +
-			"Use for 'blood pressure history', BP trends.",
+		MCPTool:       "blood_pressure_get",
+		Short:         "Cuff / BP readings for a date range",
+		Long: "Index BPM cuff and manual BP: systolic, diastolic, pulse, category stats. " +
+			"Omit start/end for today; otherwise pass a date range. " +
+			"Use for 'blood pressure today', 'cuff reading', 'BP this week'.",
 		Handler: func(ctx context.Context, c any, args *endpoint.HandlerArgs) (any, error) {
 			client, ok := c.(*garmin.Client)
 			if !ok {
 				return nil, fmt.Errorf("handler received invalid client type: %T, expected *garmin.Client", c)
 			}
-			end := time.Now()
-			start := end.AddDate(0, 0, -7)
-			if args.HasParam("start") {
-				start = args.Date("start")
-			}
-			if args.HasParam("end") {
-				end = args.Date("end")
-			}
+			start, end := queryDateRange(args)
 			return client.BloodPressure.GetRange(ctx, start, end)
+		},
+	},
+	{
+		Name:       "GetDailyLastBloodPressure",
+		Service:    "BloodPressure",
+		Cassette:   "none",
+		Path:       "/bloodpressure-service/bloodpressure/daily/last/{start}/{end}",
+		HTTPMethod: "GET",
+		Params: []endpoint.Param{
+			{Name: "range", Type: endpoint.ParamTypeDateRange, Required: false, Description: bloodPressureRangeDesc},
+		},
+		CLICommand:    "bp",
+		CLISubcommand: "daily-last",
+		MCPTool:       "blood_pressure_get_daily_last",
+		Short:         "Last BP reading each day",
+		Long: "Last Index BPM / manual blood pressure reading of each day. " +
+			"Omit start/end for today; otherwise pass a date range. " +
+			"Use for a daily BP chart. All readings: blood_pressure_get.",
+		Handler: func(ctx context.Context, c any, args *endpoint.HandlerArgs) (any, error) {
+			client, ok := c.(*garmin.Client)
+			if !ok {
+				return nil, fmt.Errorf("handler received invalid client type: %T, expected *garmin.Client", c)
+			}
+			start, end := queryDateRange(args)
+			return client.BloodPressure.GetDailyLast(ctx, start, end)
+		},
+	},
+	{
+		Name:       "GetWeeklyBloodPressure",
+		Service:    "BloodPressure",
+		Cassette:   "none",
+		Path:       "/bloodpressure-service/bloodpressure/weeklyRange/{start}/{end}",
+		HTTPMethod: "GET",
+		Params: []endpoint.Param{
+			{Name: "range", Type: endpoint.ParamTypeDateRange, Required: false, Description: bloodPressureRangeDesc + " Connect weeklyRange expects 364 days inclusive."},
+		},
+		CLICommand:    "bp",
+		CLISubcommand: "weekly",
+		MCPTool:       "blood_pressure_get_weekly",
+		Short:         "Weekly BP aggregates",
+		Long: "Weekly blood pressure aggregates over a date range. " +
+			"Omit start/end for today; otherwise pass a date range. Connect weeklyRange expects 364 days inclusive. " +
+			"Recent cuff readings: blood_pressure_get.",
+		Handler: func(ctx context.Context, c any, args *endpoint.HandlerArgs) (any, error) {
+			client, ok := c.(*garmin.Client)
+			if !ok {
+				return nil, fmt.Errorf("handler received invalid client type: %T, expected *garmin.Client", c)
+			}
+			start, end := queryDateRange(args)
+			return client.BloodPressure.GetWeekly(ctx, start, end)
+		},
+	},
+	{
+		Name:          "GetBloodPressureCategories",
+		Service:       "BloodPressure",
+		Cassette:      "none",
+		Path:          "/bloodpressure-service/bloodpressure/category/level",
+		HTTPMethod:    "GET",
+		CLICommand:    "bp",
+		CLISubcommand: "categories",
+		MCPTool:       "blood_pressure_get_categories",
+		Short:         "BP category limits",
+		Long: "Systolic/diastolic limits Garmin uses to classify BP readings (default and per country). " +
+			"Use for 'what counts as high blood pressure'. Actual cuff readings: blood_pressure_get.",
+		Handler: func(ctx context.Context, c any, _ *endpoint.HandlerArgs) (any, error) {
+			client, ok := c.(*garmin.Client)
+			if !ok {
+				return nil, fmt.Errorf("handler received invalid client type: %T, expected *garmin.Client", c)
+			}
+			return client.BloodPressure.GetCategories(ctx)
 		},
 	},
 	{
@@ -105,7 +170,7 @@ var BloodPressureEndpoints = []endpoint.Endpoint{
 		CLISubcommand: "delete",
 		MCPTool:       "blood_pressure_delete",
 		Short:         "Remove a BP entry",
-		Long: "Delete one blood pressure measurement by calendar date and version ID from blood_pressure_get_range. " +
+		Long: "Delete one blood pressure measurement by calendar date and version ID from blood_pressure_get. " +
 			"Use when correcting logged BP — irreversible.",
 		Handler: func(ctx context.Context, c any, args *endpoint.HandlerArgs) (any, error) {
 			client, ok := c.(*garmin.Client)

@@ -92,9 +92,15 @@ func (g *MCPGenerator) paramToMCPOptions(p Param) []mcp.ToolOption {
 		}
 
 	case ParamTypeDateRange:
+		startDesc := "Start date (YYYY-MM-DD)"
+		endDesc := "End date (YYYY-MM-DD)"
+		if p.Description != "" {
+			startDesc += ". " + p.Description
+			endDesc += ". " + p.Description
+		}
 		opts = append(opts,
-			mcp.WithString("start", mcp.Description("Start date (YYYY-MM-DD)")),
-			mcp.WithString("end", mcp.Description("End date (YYYY-MM-DD)")),
+			mcp.WithString("start", mcp.Description(startDesc)),
+			mcp.WithString("end", mcp.Description(endDesc)),
 		)
 
 	case ParamTypeBool:

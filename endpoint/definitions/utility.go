@@ -7,6 +7,26 @@ import (
 	"github.com/shotah/go-garmin/endpoint"
 )
 
+// queryDateRange resolves agent/CLI range params.
+// Blank start and end mean today. A lone start runs through today.
+// A lone end is that single calendar day as a one-day range.
+func queryDateRange(args *endpoint.HandlerArgs) (start, end time.Time) {
+	today := time.Now()
+	hasStart := args.HasParam("start")
+	hasEnd := args.HasParam("end")
+	switch {
+	case !hasStart && !hasEnd:
+		return today, today
+	case hasStart && !hasEnd:
+		return args.Date("start"), today
+	case !hasStart && hasEnd:
+		day := args.Date("end")
+		return day, day
+	default:
+		return args.Date("start"), args.Date("end")
+	}
+}
+
 // UtilityEndpoints defines utility endpoints that don't call the Garmin API.
 var UtilityEndpoints = []endpoint.Endpoint{
 	{

@@ -1342,6 +1342,19 @@ func recordBloodPressure(ctx context.Context, session []byte, date time.Time) er
 	if _, err := client.BloodPressure.GetRange(ctx, start, date); err != nil {
 		fmt.Printf("  Warning: blood pressure: %v\n", err)
 	}
+	fmt.Printf("  Getting last blood pressure per day %s..%s...\n", start.Format("2006-01-02"), date.Format("2006-01-02"))
+	if _, err := client.BloodPressure.GetDailyLast(ctx, start, date); err != nil {
+		fmt.Printf("  Warning: blood pressure daily last: %v\n", err)
+	}
+	weeklyStart := date.AddDate(0, 0, -363)
+	fmt.Printf("  Getting weekly blood pressure %s..%s...\n", weeklyStart.Format("2006-01-02"), date.Format("2006-01-02"))
+	if _, err := client.BloodPressure.GetWeekly(ctx, weeklyStart, date); err != nil {
+		fmt.Printf("  Warning: weekly blood pressure: %v\n", err)
+	}
+	fmt.Printf("  Getting blood pressure categories...\n")
+	if _, err := client.BloodPressure.GetCategories(ctx); err != nil {
+		fmt.Printf("  Warning: blood pressure categories: %v\n", err)
+	}
 	return nil
 }
 

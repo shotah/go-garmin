@@ -197,8 +197,13 @@ garmin badges challenges-open
 garmin badges virtual
 garmin badges adhoc
 
-# Blood pressure
+# Blood pressure (Index BPM cuff + manual logs)
+# Omit --start/--end for today; otherwise pass a range.
+garmin bp range
 garmin bp range --start=YYYY-MM-DD --end=YYYY-MM-DD
+garmin bp daily-last --start=YYYY-MM-DD --end=YYYY-MM-DD
+garmin bp weekly --start=YYYY-MM-DD --end=YYYY-MM-DD
+garmin bp categories
 garmin bp log --json='{"systolic":120,"diastolic":80,...}'
 garmin bp delete --date=YYYY-MM-DD --version=1
 
@@ -375,7 +380,7 @@ generated from the endpoint registry:
 | Calendar / courses | `calendar_get`, `courses_list`, `courses_get`, `courses_delete` |
 | Records / plans | `personal_records_get`, `training_plans_list`, `training_plans_get_phased`, `training_plans_get_adaptive` |
 | Badges | `badges_get_earned`, `badges_get_available`, `badges_get_completed_challenges`, `badges_get_available_challenges`, `badges_get_open_challenges`, `badges_get_virtual_in_progress`, `badges_get_adhoc_historical` |
-| Blood pressure | `blood_pressure_get_range`, `blood_pressure_log`, `blood_pressure_delete` |
+| Blood pressure | `blood_pressure_get`, `blood_pressure_get_daily_last`, `blood_pressure_get_weekly`, `blood_pressure_get_categories`, `blood_pressure_log`, `blood_pressure_delete` |
 | Periodic health | `periodic_health_get_menstrual_day`, `periodic_health_get_menstrual_calendar`, `periodic_health_get_pregnancy` |
 | Lifestyle | `lifestyle_get_daily`, `lifestyle_create_behaviour` |
 | Golf | `golf_list_scorecards`, `golf_get_scorecard`, `golf_get_shot_data` |

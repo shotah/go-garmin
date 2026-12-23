@@ -76,13 +76,18 @@ Scale / body-composition history. Reads mostly done; add/delete weigh-ins for lo
 
 ### Blood pressure (`/bloodpressure-service/`)
 
-Manual BP log history. Only useful if BP is logged in Connect.
+Index BPM cuff sync and manual BP logs in Connect. After the cuff syncs to the Garmin Connect app, readings show up here (`sourceType` is typically `INDEX_BPM` for the cuff). Query tools take a date range: omit start/end for today, otherwise pass start and end. A single day is `start=end`.
 
 | Status | Method | Endpoint | Description |
 |--------|--------|----------|-------------|
-| [x] | GET | `/bloodpressure-service/bloodpressure/range/{start}/{end}` | Blood pressure range |
+| [x] | GET | `/bloodpressure-service/bloodpressure/range/{start}/{end}` | Blood pressure range (cuff + manual) |
+| [x] | GET | `/bloodpressure-service/bloodpressure/daily/last/{start}/{end}` | Last blood pressure reading per day |
+| [x] | GET | `/bloodpressure-service/bloodpressure/weeklyRange/{start}/{end}` | Weekly blood pressure (Connect expects 364 days) |
+| [ ] | GET | `/bloodpressure-service/bloodpressure/dayview/{date}` | Blood pressure day view (use range with start=end) |
+| [x] | GET | `/bloodpressure-service/bloodpressure/category/level` | Blood pressure category limits |
 | [x] | POST | `/bloodpressure-service/bloodpressure` | Log blood pressure |
 | [x] | DELETE | `/bloodpressure-service/bloodpressure/{date}/{version}` | Delete blood pressure |
+| [ ] | PUT | `/bloodpressure-service/bloodpressure` | Update blood pressure notes |
 
 ### Menstrual / pregnancy (`/periodichealth-service/`)
 

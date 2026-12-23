@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"github.com/shotah/go-garmin/endpoint"
 )
 
 func TestUtilityEndpoints_Registered(t *testing.T) {
@@ -101,4 +103,41 @@ func TestUtilityEndpoints_GetCurrentDate_Handler(t *testing.T) {
 	if _, err := time.Parse(time.RFC3339, iso8601); err != nil {
 		t.Errorf("iso8601 %q is not in RFC3339 format: %v", iso8601, err)
 	}
+}
+
+func TestQueryDateRange(t *testing.T) {
+	today := time.Now().Format("2006-01-02")
+	startDay := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
+	endDay := time.Date(2026, 7, 15, 0, 0, 0, 0, time.UTC)
+
+	t.Run("blank is today", func(t *testing.T) {
+		start, end := queryDateRange(&endpoint.HandlerArgs{Params: map[string]any{}})
+		if start.Format("2006-01-02") != today || end.Format("2006-01-02") != today {
+			t.Fatalf("blank range = %s..%s, want %s", start.Format("2006-01-02"), end.Format("2006-01-02"), today)
+		}
+	})
+
+	t.Run("start and end", func(t *testing.T) {
+		start, end := queryDateRange(&endpoint.HandlerArgs{Params: map[string]any{
+			"start": startDay,
+			"end":   endDay,
+		}})
+		if !start.Equal(startDay) || !end.Equal(endDay) {
+			t.Fatalf("range = %s..%s", start.Format("2006-01-02"), end.Format("2006-01-02"))
+		}
+	})
+
+	t.Run("start only runs through today", func(t *testing.T) {
+		start, end := queryDateRange(&endpoint.HandlerArgs{Params: map[string]any{"start": startDay}})
+		if !start.Equal(startDay) || end.Format("2006-01-02") != today {
+			t.Fatalf("range = %s..%s, want %s..%s", start.Format("2006-01-02"), end.Format("2006-01-02"), startDay.Format("2006-01-02"), today)
+		}
+	})
+
+	t.Run("end only is that day", func(t *testing.T) {
+		start, end := queryDateRange(&endpoint.HandlerArgs{Params: map[string]any{"end": endDay}})
+		if !start.Equal(endDay) || !end.Equal(endDay) {
+			t.Fatalf("range = %s..%s", start.Format("2006-01-02"), end.Format("2006-01-02"))
+		}
+	})
 }

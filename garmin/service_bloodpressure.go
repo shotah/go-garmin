@@ -39,6 +39,7 @@ type BloodPressureSummary struct {
 	LowDiastolic      *int                       `json:"lowDiastolic"`
 	NumOfMeasurements int                        `json:"numOfMeasurements"`
 	Category          *string                    `json:"category"`
+	CategoryName      *string                    `json:"categoryName"`
 	Measurements      []BloodPressureMeasurement `json:"measurements"`
 }
 
@@ -53,8 +54,10 @@ type BloodPressureCategoryStats struct {
 	NoOfDaysCritical int    `json:"noOfDaysCritical"`
 }
 
-// BloodPressureRange is the range response for blood pressure.
+// BloodPressureRange is the range, day-view, or weekly response for blood pressure.
 type BloodPressureRange struct {
+	From                 string                      `json:"from"`
+	Until                string                      `json:"until"`
 	MeasurementSummaries []BloodPressureSummary      `json:"measurementSummaries"`
 	CategoryStats        *BloodPressureCategoryStats `json:"categoryStats"`
 	raw                  json.RawMessage
@@ -63,6 +66,44 @@ type BloodPressureRange struct {
 func (b *BloodPressureRange) RawJSON() json.RawMessage { return b.raw }
 
 func (b *BloodPressureRange) SetRaw(data json.RawMessage) { b.raw = data }
+
+// BloodPressureDailyLast is the last cuff/manual reading of each day in a range.
+type BloodPressureDailyLast struct {
+	Entries []BloodPressureMeasurement
+	raw     json.RawMessage
+}
+
+func (b *BloodPressureDailyLast) RawJSON() json.RawMessage { return b.raw }
+
+func (b *BloodPressureDailyLast) SetRaw(data json.RawMessage) { b.raw = data }
+
+func (b *BloodPressureDailyLast) UnmarshalJSON(data []byte) error {
+	var arr []BloodPressureMeasurement
+	if err := json.Unmarshal(data, &arr); err == nil {
+		b.Entries = arr
+		return nil
+	}
+	var wrap struct {
+		Measurements []BloodPressureMeasurement `json:"measurements"`
+	}
+	if err := json.Unmarshal(data, &wrap); err != nil {
+		return err
+	}
+	b.Entries = wrap.Measurements
+	return nil
+}
+
+// BloodPressureCategories is the category-limit table Garmin uses to classify readings.
+// Nested objects stay raw because Connect varies the per-country shape.
+type BloodPressureCategories struct {
+	DefaultMeasurementCategories json.RawMessage `json:"defaultMeasurementCategories"`
+	CountryMeasurementCategories json.RawMessage `json:"countryMeasurementCategories"`
+	raw                          json.RawMessage
+}
+
+func (b *BloodPressureCategories) RawJSON() json.RawMessage { return b.raw }
+
+func (b *BloodPressureCategories) SetRaw(data json.RawMessage) { b.raw = data }
 
 // BloodPressureLogRequest is the body for logging a manual BP reading.
 type BloodPressureLogRequest struct {
@@ -83,6 +124,32 @@ func (s *BloodPressureService) GetRange(ctx context.Context, start, end time.Tim
 		end.Format("2006-01-02"),
 	)
 	return fetch[BloodPressureRange](ctx, s.client, path)
+}
+
+// GetDailyLast retrieves the last blood pressure reading of each day in the range.
+func (s *BloodPressureService) GetDailyLast(ctx context.Context, start, end time.Time) (*BloodPressureDailyLast, error) {
+	path := fmt.Sprintf(
+		"/bloodpressure-service/bloodpressure/daily/last/%s/%s",
+		start.Format("2006-01-02"),
+		end.Format("2006-01-02"),
+	)
+	return fetch[BloodPressureDailyLast](ctx, s.client, path)
+}
+
+// GetWeekly retrieves weekly blood pressure aggregates between start and end (inclusive).
+// Connect weeklyRange expects exactly 364 days inclusive.
+func (s *BloodPressureService) GetWeekly(ctx context.Context, start, end time.Time) (*BloodPressureRange, error) {
+	path := fmt.Sprintf(
+		"/bloodpressure-service/bloodpressure/weeklyRange/%s/%s",
+		start.Format("2006-01-02"),
+		end.Format("2006-01-02"),
+	)
+	return fetch[BloodPressureRange](ctx, s.client, path)
+}
+
+// GetCategories retrieves the systolic/diastolic limits Garmin uses to classify readings.
+func (s *BloodPressureService) GetCategories(ctx context.Context) (*BloodPressureCategories, error) {
+	return fetch[BloodPressureCategories](ctx, s.client, "/bloodpressure-service/bloodpressure/category/level")
 }
 
 // Log records a manual blood pressure measurement.

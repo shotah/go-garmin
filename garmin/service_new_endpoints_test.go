@@ -105,6 +105,9 @@ func TestBloodPressureGetRange(t *testing.T) {
 	if err != nil || len(bp.MeasurementSummaries) != 1 {
 		t.Fatalf("bp=%+v err=%v", bp, err)
 	}
+	if bp.RawJSON() == nil {
+		t.Fatal("expected RawJSON")
+	}
 }
 
 func TestTrainingPlanListJSON(t *testing.T) {
